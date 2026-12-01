@@ -597,6 +597,22 @@ async fn sqlite_workers_retry_fail_and_recover_jobs() {
     worker_contract(&app).await;
 }
 
+#[cfg(any(feature = "database-postgres", feature = "database-mysql"))]
+async fn racing_workers_contract(app: &Application) {
+    for note in 0..40 {
+        dispatch(app, Note(format!("note {note:02}"))).await;
+    }
+
+    let (first, second, third) = tokio::join!(work(app, ""), work(app, ""), work(app, ""));
+    first.assert_successful();
+    second.assert_successful();
+    third.assert_successful();
+    let mut notes = records(app).await;
+    notes.sort();
+    assert_eq!(notes, (0..40).map(|note| format!("note {note:02}")).collect::<Vec<_>>());
+    assert!(rows(app).await.is_empty());
+}
+
 #[cfg(feature = "database-postgres")]
 #[tokio::test]
 #[ignore = "requires LARAVEL_TEST_POSTGRES_URL pointing to a disposable database"]
@@ -622,6 +638,7 @@ async fn database_contracts(url: String) {
     let app = application(url.clone()).await;
     sizes_contract(&app).await;
     worker_contract(&app).await;
+    racing_workers_contract(&application(url.clone()).await).await;
     #[cfg(feature = "database-sqlite")]
     crate::queue_batches::concurrent_completion_contract(&crate::queue_batches::application(url, "database").await)
         .await;

@@ -123,6 +123,13 @@ fn later(now: Timestamp, delay: Duration) -> Timestamp {
     now.checked_add(delay).unwrap_or(Timestamp::MAX)
 }
 
+/// Where a worker starts among the `count` candidates after the oldest one. Workers that lose the oldest job to
+/// another worker then try different jobs instead of all trying the next one.
+fn start(count: usize) -> usize {
+    let random = usize::try_from(getrandom::u32().unwrap_or_default()).unwrap_or_default();
+    random.checked_rem(count).unwrap_or_default()
+}
+
 #[derive(Clone)]
 struct Table(Builder);
 
@@ -136,7 +143,7 @@ impl Table {
     async fn reserve(&self, queue: &str) -> Result<Option<Reserved>> {
         loop {
             let now = system_timestamp();
-            let candidates: Vec<(i64, i64)> = self
+            let mut candidates: Vec<(i64, i64)> = self
                 .0
                 .clone()
                 .select(["id", "attempts"])
@@ -146,9 +153,10 @@ impl Table {
                 .use_write_connection()
                 .get()
                 .await?;
-            if candidates.is_empty() {
+            let Some((_, rest)) = candidates.split_first_mut() else {
                 return Ok(None);
-            }
+            };
+            rest.rotate_left(start(rest.len()));
 
             for (id, attempts) in candidates {
                 if let Some(reserved) = self.claim(id, attempts, now).await? {
