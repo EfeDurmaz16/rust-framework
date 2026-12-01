@@ -163,6 +163,9 @@ fn is_wrapped_target<T>(target: &str) -> bool {
         if name == target {
             return true;
         }
+        if !name.ends_with('>') {
+            return false;
+        }
         if let Some(inner) = peel_prefix(name, std::any::type_name::<std::marker::PhantomData<()>>())
             .or_else(|| peel_prefix(name, std::any::type_name::<Option<()>>()))
             .or_else(|| peel_prefix(name, std::any::type_name::<Box<()>>()))
